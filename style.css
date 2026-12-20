@@ -1,0 +1,58 @@
+:root { --bg:#0f141c; --panel:#151b25; --canvas:#0a0e14; --line:#252e3d; --text:#e6eaf0; --muted:#8b97a8; --btn:#1d2635; --btnh:#27334a; --accent:#4cc2ff; }
+body.light { --bg:#eef1f5; --panel:#fff; --canvas:#e2e7ee; --line:#d5dbe4; --text:#1b2430; --muted:#6b7685; --btn:#eef1f5; --btnh:#e1e7ef; --accent:#0a84d6; }
+
+body, button, input, select { margin: 0; font-family: sans-serif; }
+body { background: var(--bg); color: var(--text); }
+.hidden { display: none !important; }
+
+button { height: 34px; padding: 0 12px; background: var(--btn); color: var(--text); border: 0; border-radius: 6px; font-size: 15px; cursor: pointer; }
+button:hover { background: var(--btnh); }
+button.on { color: var(--accent); background: var(--btnh); }
+
+/* 上部ツールバー */
+.topbar { height: 56px; background: var(--panel); display: flex; gap: 8px; align-items: center; padding: 0 16px; border-bottom: 1px solid var(--line); }
+.topbar h1 { font-size: 18px; font-weight: 600; margin: 0 12px 0 0; }
+.topbar input { width: 64px; height: 32px; background: var(--btn); color: var(--text); border: 0; border-radius: 6px; padding: 0 8px; font-size: 15px; }
+.topbar span { font-size: 13px; color: var(--muted); }
+.sep { width: 1px; height: 22px; background: var(--line); flex: none; }
+#gear { width: 34px; padding: 0; font-size: 18px; }
+
+/* メイン */
+main { display: flex; height: calc(100vh - 56px); padding: 12px; gap: 12px; box-sizing: border-box; }
+.canvas { flex: 1; background: var(--canvas); border-radius: 8px; position: relative; overflow: hidden; user-select: none; }
+.canvas.draw { cursor: crosshair; }
+.workspace { position: absolute; inset: 0; transform-origin: center center; }
+.workspace img { position: absolute; width: 100%; height: 100%; object-fit: contain; object-position: center; user-select: none; pointer-events: none; }
+#drawingLayer { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+
+#msg { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); background: var(--panel); color: var(--text); border-radius: 6px; padding: 8px 14px; font-size: 14px; z-index: 5; pointer-events: none; opacity: 0; transition: opacity .2s; }
+#msg.show { opacity: 1; }
+
+/* サイドバー */
+.sidebar { width: 300px; box-sizing: border-box; background: var(--panel); padding: 14px; border-radius: 8px; overflow-y: auto; }
+#newPath { width: 100%; height: 38px; }
+#pathList { margin-top: 12px; display: flex; flex-direction: column; gap: 6px; }
+.pathItem { display: flex; align-items: center; gap: 10px; padding: 6px 6px 6px 10px; background: var(--btn); border-radius: 6px; font-size: 15px; cursor: context-menu; }
+.pathItem i { width: 14px; height: 14px; border-radius: 50%; flex: none; }
+.pathItem span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pathItem .eye { width: 28px; height: 28px; padding: 0; background: none; color: var(--muted); display: flex; align-items: center; justify-content: center; }
+.pathItem .eye:hover { color: var(--text); }
+
+/* メニュー・設定・名前入力 */
+#menu { position: fixed; z-index: 10; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 4px; display: none; box-shadow: 0 6px 20px rgba(0,0,0,.25); }
+#menu button { display: block; width: 140px; height: 30px; background: none; text-align: left; font-size: 14px; }
+#menu button:hover { background: var(--btnh); }
+#menu .sw { display: grid; grid-template-columns: repeat(5, 26px); gap: 6px; padding: 6px; }
+#menu .sw b { width: 26px; height: 26px; border-radius: 50%; cursor: pointer; }
+
+#settings { position: fixed; top: 62px; right: 14px; width: 230px; z-index: 9; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; font-size: 14px; box-shadow: 0 6px 20px rgba(0,0,0,.25); }
+#settings .grp { margin: 12px 0 4px; color: var(--muted); font-size: 12px; }
+#settings .grp:first-child { margin-top: 0; }
+#settings label { display: flex; align-items: center; gap: 8px; padding: 3px 0; }
+#settings input[type=range] { width: 100%; }
+#settings select { width: 100%; height: 30px; background: var(--btn); color: var(--text); border: 0; border-radius: 6px; padding: 0 6px; font-size: 14px; }
+
+#nameBox { position: fixed; inset: 0; background: rgba(0,0,0,.45); display: flex; align-items: center; justify-content: center; z-index: 20; }
+#nameBox .card { background: var(--panel); border-radius: 10px; padding: 16px; width: 300px; display: flex; flex-direction: column; gap: 10px; }
+#nameBox input { height: 34px; background: var(--btn); color: var(--text); border: 0; border-radius: 6px; padding: 0 10px; font-size: 15px; }
+#nameBox .row { display: flex; justify-content: flex-end; gap: 8px; }

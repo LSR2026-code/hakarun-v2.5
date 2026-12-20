@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="ja">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>はかるん</title>
+        <link rel="icon" type="image/png" href="favicon.png">
+    <link rel="icon" href="favicon.ico">
+    <link rel="stylesheet" href="style.css">
+</head>
+
+<body>
+
+    <section class="topbar">
+        <h1>はかるん v2.5</h1>
+
+        <button id="import">import</button>
+        <input type="file" id="imageInput" accept="image/*" hidden>
+        <button id="defineScale">define scale</button>
+        <span class="sep hidden" id="sepA"></span>
+        <button id="draw" class="hidden">draw</button>
+        <button id="erase" class="hidden">erase</button>
+        <span class="sep hidden" id="sepB"></span>
+        <button id="segment" class="hidden">segment</button>
+        <button id="arc" class="hidden">arc</button>
+        <input type="number" id="radius" value="100" min="0.1" step="any" class="hidden">
+        <span id="rUnit" class="hidden">px</span>
+        <button id="arcDir" class="hidden" title="arc direction">CW</button>
+        <span class="sep hidden" id="sepC"></span>
+        <button id="undo" class="hidden">undo</button>
+        <button id="do" class="hidden">do</button>
+        <span class="sep hidden" id="sepD"></span>
+        <button id="confirmPath" class="hidden">confirm path</button>
+        <span class="sep" style="margin-left:auto"></span>
+        <button id="save">save</button>
+        <button id="open">open</button>
+        <input type="file" id="jsonInput" accept=".hkrn,.zip,.json" hidden>
+        <button id="export">export</button>
+        <button id="gear" title="settings">⚙</button>
+    </section>
+
+    <main>
+        <section class="canvas" id="canvas">
+            <div id="msg"></div>
+            <div class="workspace" id="workspace">
+                <img id="fieldImage" draggable="false">
+                <svg id="drawingLayer"></svg>
+            </div>
+        </section>
+
+        <section class="sidebar">
+            <button id="newPath">＋ new path</button>
+            <div id="pathList"></div>
+        </section>
+    </main>
+
+    <div id="settings" class="hidden">
+        <div class="grp">Show on all paths</div>
+        <label><input type="checkbox" data-k="len"> length</label>
+        <label><input type="checkbox" data-k="ang"> angle</label>
+        <label><input type="checkbox" data-k="rad"> arc radius</label>
+        <label><input type="checkbox" data-k="cang"> arc central angle</label>
+        <div class="grp">Text size</div>
+        <input type="range" min="1" max="5" step="1" data-k="text">
+        <div class="grp">Line width</div>
+        <input type="range" min="1" max="5" step="1" data-k="line">
+        <div class="grp">Unit</div>
+        <select data-k="unit"><option>mm</option><option>cm</option><option>m</option></select>
+        <div class="grp">Theme</div>
+        <select data-k="theme"><option value="dark">dark</option><option value="light">light</option></select>
+    </div>
+
+    <div id="nameBox" class="hidden">
+        <div class="card">
+            <label id="nameLabel"></label>
+            <input id="nameInput">
+            <div class="row"><button id="nameCancel">cancel</button><button id="nameOk" class="on">OK</button></div>
+        </div>
+    </div>
+
+    <div id="menu"></div>
+
+    <script src="script.js"></script>
+
+</body>
+</html>
