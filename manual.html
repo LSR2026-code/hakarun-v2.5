@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>はかるん トリセツ</title>
+<style>
+:root { color-scheme: light dark; }
+body { font-family: sans-serif; line-height: 1.7; max-width: 760px; margin: 0 auto; padding: 24px 16px 64px; }
+h1 { font-size: 22px; } h2 { font-size: 17px; margin-top: 32px; border-bottom: 1px solid #8884; padding-bottom: 4px; }
+table { border-collapse: collapse; width: 100%; font-size: 14px; } td, th { border: 1px solid #8884; padding: 4px 8px; text-align: left; vertical-align: top; }
+kbd { border: 1px solid #8886; border-radius: 3px; padding: 0 5px; font-size: 13px; }
+</style>
+</head>
+<body>
+<h1>はかるん トリセツ</h1>
+<p>写真(コースの画像)の上に経路を描いて、長さ・角度・円弧の半径などを測るツールです。</p>
+
+<h2>1. 最初の流れ</h2>
+<ol>
+<li><b>import</b> で画像を読み込む。</li>
+<li><b>define scale</b> を押し、画像上で「実際に10 cm」の2点をクリックする(縮尺が決まる。画像の左上に10 cm のバーが出る)。</li>
+<li>サイドバーの <b>＋ new path</b> を押して描き始める。</li>
+<li><b>confirm path</b> で確定し、名前を付ける(10文字まで)。</li>
+<li><b>save</b> で保存する。</li>
+</ol>
+
+<h2>2. 描く</h2>
+<table>
+<tr><th>segment</th><td>始点をクリック → 終点をクリック。2本目以降は直前の終点から続けて描ける。長さと、つなぎ目の角度(曲がる角度)が出る。</td></tr>
+<tr><th>arc</th><td>最初の円弧は「始点 → 中心 → 終点」の3クリック。2本目以降も同じだが、<kbd>Shift</kbd> を押しながら中心を指すと、直前の線に滑らかに接する円弧になる。向きは <b>CW / CCW</b> ボタンで切り替え。半径は欄に数値を入れても指定できる。半径・中心角が表示される。</td></tr>
+<tr><th>Shift</th><td>直前の線と平行/垂直にそろえる(円弧では接線にそろえる)。</td></tr>
+<tr><th>Ctrl</th><td>水平/垂直にそろえる。円弧では絶対角度でそろえる。</td></tr>
+<tr><th>端点スナップ</th><td>他の path や描いている線の端点に近づけると、水色の輪が出て吸着する。<kbd>Shift</kbd> / <kbd>Ctrl</kbd> 中は無効。</td></tr>
+<tr><th>erase</th><td>線をクリック、またはドラッグでなぞって消す。消せるのは端の線だけ(path は途切れないため)。</td></tr>
+</table>
+
+<h2>3. 直す・やめる</h2>
+<ul>
+<li><b>undo / do</b>(<kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Y</kbd>):作図中は1手ずつ戻る。作図していないときは、path の確定・削除・名前・色・表示・縮尺の変更を戻せる。</li>
+<li><b>cancel</b>:作図中の内容を捨ててやめる(変更があれば確認が出る)。</li>
+<li>path の再編集:サイドバーの path を右クリック → <b>edit</b>。path の端の近くをクリックすると吸着し、そこから続けて描ける。端以外からは描けない。</li>
+</ul>
+
+<h2>4. 見る・動かす(マウスなしでもOK)</h2>
+<table>
+<tr><th></th><th>マウス</th><th>タッチパッド / タブレット</th><th>キーボード</th></tr>
+<tr><th>拡大縮小</th><td>ホイール</td><td>2本指でピンチ</td><td><kbd>+</kbd> <kbd>-</kbd> / <kbd>0</kbd>でリセット</td></tr>
+<tr><th>移動</th><td>中ボタンか右ボタンのドラッグ</td><td>2本指でドラッグ</td><td><kbd>Space</kbd>+ドラッグ / 矢印キー</td></tr>
+<tr><th>描く</th><td>クリック</td><td>タップ</td><td>—</td></tr>
+</table>
+<p>ショートカット(作図中):<kbd>D</kbd> draw / <kbd>E</kbd> erase / <kbd>S</kbd> segment / <kbd>A</kbd> arc / <kbd>Enter</kbd> confirm path / <kbd>Esc</kbd> 途中の操作を取り消す。画像は、キャンバスの1/3が見える位置までしか動かせない。</p>
+
+<h2>5. path の管理(サイドバー)</h2>
+<ul>
+<li>目のアイコン:その path を表示/非表示にする(書き出しにも出なくなる)。</li>
+<li>右クリックメニュー:<b>recolor</b>(15色)/ <b>rename</b> / <b>hide・show dimensions</b>(寸法だけ隠す)/ <b>edit</b> / <b>delete</b>。</li>
+</ul>
+
+<h2>6. 保存・開く・書き出し</h2>
+<ul>
+<li><b>save</b>:元の画像と経路・縮尺を1つの <b>.hkrn</b> ファイルにまとめて保存する。</li>
+<li><b>open</b>:.hkrn を選ぶと画像も経路も一度に読み込まれる(古い .hk と、旧形式の .json も可。.json は先に同じ画像を import しておく)。</li>
+<li><b>export</b>:いま見えている状態を PNG で書き出す。</li>
+<li><b>import</b> は新しく作るとき用。いまの内容は破棄される(確認が出る)。保存していないままタブを閉じようとしても確認が出る。</li>
+</ul>
+
+<h2>7. 設定(右上の ⚙)</h2>
+<p>全 path の長さ・角度・円弧の半径・中心角の表示、文字サイズと線の太さ(5段階)、単位(mm / cm / m)、テーマ(dark / light)、言語を変えられる。設定はブラウザに保存される。</p>
+
+<h2>8. こんなとき</h2>
+<table>
+<tr><th>「Draw from the edge.」と出る</th><td>path が1本以上あるときは、端の点の近くからしか描き始められない。</td></tr>
+<tr><th>「Erase from the edge.」と出る</th><td>中間の線は消せない。端の線から消す。</td></tr>
+<tr><th>長さが px で出る</th><td>縮尺が未設定。define scale で決める。画像を import し直すと縮尺はリセットされる。</td></tr>
+<tr><th>角度が重なって読みにくい</th><td>⚙ で文字サイズを下げる、または path の右クリックから寸法を隠す。</td></tr>
+</table>
+</body>
+</html>

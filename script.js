@@ -6,7 +6,7 @@ const importButton = $("import"), imageInput = $("imageInput"), canvas = $("canv
 const workspace = $("workspace"), fieldImage = $("fieldImage"), drawingLayer = $("drawingLayer");
 const segmentButton = $("segment"), arcButton = $("arc"), drawBtn = $("draw"), eraseBtn = $("erase");
 const undoBtn = $("undo"), doBtn = $("do"), confirmBtn = $("confirmPath"), scaleBtn = $("defineScale");
-const newBtn = $("newPath"), radiusInput = $("radius"), rUnit = $("rUnit"), arcDirBtn = $("arcDir");
+const cancelBtn = $("cancelDraw"), newBtn = $("newPath"), radiusInput = $("radius"), rUnit = $("rUnit"), arcDirBtn = $("arcDir");
 const menu = $("menu"), pathList = $("pathList"), msgBox = $("msg");
 
 // 画像の表示状態
@@ -33,6 +33,7 @@ let shiftDown = false;                // Shiftキー押下状態(直前の線/�
 let ctrlDown = false;                 // Ctrlキー押下状態(絶対的な水平/垂直・円弧の絶対角度スナップ用)
 let undoS = [], redoS = [];
 let erasing = false, dragSnap = false;
+let spaceDown = false, panMoved = false, snapHit = null, initSegs = "[]", gU = [], gR = [];
 let fit = 1, ox = 0, oy = 0, nw = 0, nh = 0, imgName = "", imgBlob = null, dirty = false;
 let pxPerCm = 0, scaleMode = false, scalePts = [];
 
@@ -166,7 +167,7 @@ function snapArcPoint(cur, base, arcCtx) {
         // Shift + Ctrl 同時押し時は中心角を15°刻みでスナップ
         const a0 = Math.atan2(draft.tail.y - base.y, draft.tail.x - base.x);
         const r = D(draft.tail, base);
-        const curA = Math.atan2(snappedEnd.y - base.y, snappedEnd.x - base.y);
+        const curA = Math.atan2(snappedEnd.y - base.y, snappedEnd.x - base.x);
         const step = Math.PI / 12;
         const a1 = a0 + Math.round((curA - a0) / step) * step;
         return { x: base.x + r * Math.cos(a1), y: base.y + r * Math.sin(a1) };
@@ -307,6 +308,8 @@ function build(f, exp) {
                 h += `<circle cx="${q.x}" cy="${q.y}" r="${10 * f}" fill="none" stroke="${c}" stroke-width="${lw * f}"/>`);
         }
 
+        if (snapHit && mode === "draw") h += `<circle cx="${snapHit.x}" cy="${snapHit.y}" r="${9 * f}" fill="none" stroke="#4cc2ff" stroke-width="${lw * f}"/>`;
+
         // 円弧の中心と円のガイド
         if (mode === "draw" && tool === "arc" && draft.tail && (arcC || cursor)) {
             const snapArc = shiftDown && draft.segs.length > 0;
@@ -347,8 +350,18 @@ function render() {
 const cur = () => JSON.stringify(draft);
 const snap = () => { undoS.push(cur()); redoS = []; };
 function restore(s) { draft = JSON.parse(s); arcC = null; render(); }
-function undo() { if (undoS.length) { redoS.push(cur()); restore(undoS.pop()); } }
-function redo() { if (redoS.length) { undoS.push(cur()); restore(redoS.pop()); } }
+// path単位の履歴(作図中以外): 確定・削除・名前・色・表示・縮尺
+const gState = () => JSON.stringify({ paths, pxPerCm });
+const gSnap = () => { gU.push(gState()); if (gU.length > 100) gU.shift(); gR = []; };
+function gRestore(s) { const d = JSON.parse(s); paths = d.paths; pxPerCm = d.pxPerCm; dirty = true; ui(); list(); render(); }
+function undo() {
+    if (!active) { if (gU.length) { gR.push(gState()); gRestore(gU.pop()); } return; }
+    if (undoS.length) { redoS.push(cur()); restore(undoS.pop()); }
+}
+function redo() {
+    if (!active) { if (gR.length) { gU.push(gState()); gRestore(gR.pop()); } return; }
+    if (redoS.length) { undoS.push(cur()); restore(redoS.pop()); }
+}
 
 // ---------- 作図 ----------
 function startTail(p) {
@@ -360,6 +373,18 @@ function startTail(p) {
         draft.segs = s.slice().reverse().map(rev);
         draft.tail = draft.segs[draft.segs.length - 1].b;
     } else msg(t("drawFromEdge"));
+}
+
+// 他のpathや作図中の線の端点に吸着(Shift/Ctrl中は無効)
+function snapPoint(p) {
+    snapHit = null;
+    if (shiftDown || ctrlDown) return p;
+    let best = 12 / (scale * fit), hp = null;
+    const test = q => { const d = D(p, q); if (d < best && !(draft.tail && D(q, draft.tail) < 1e-6)) { best = d; hp = q; } };
+    paths.forEach(pt => { if (!pt.hidden && pt !== editing) pt.segs.forEach(s => { test(s.a); test(s.b); }); });
+    draft.segs.forEach(s => { test(s.a); test(s.b); });
+    if (hp) { snapHit = hp; return { x: hp.x, y: hp.y }; }
+    return p;
 }
 
 function draw(p) {
@@ -397,7 +422,7 @@ function draw(p) {
         const cp = snapArcPoint(p, draft.tail, arcC);
         const r = D(draft.tail, cp);
         if (r < 1) return;
-        arcC = { c: cp, r, free: true, ref: null, dir: null };
+        arcC = { c: cp, r, free: true };
         radiusInput.value = +(pxPerCm ? r / pxPerCm * UN[cfg.unit].k : r).toFixed(3);
         return;
     }
@@ -422,11 +447,11 @@ function erase(p) {
 // ---------- UI ----------
 function ui() {
     const d = active && mode === "draw";
-    [drawBtn, eraseBtn, undoBtn, doBtn, confirmBtn].forEach(b => b.classList.toggle("hidden", !active));
+    [drawBtn, eraseBtn, cancelBtn, confirmBtn].forEach(b => b.classList.toggle("hidden", !active));
     [segmentButton, arcButton].forEach(b => b.classList.toggle("hidden", !d));
     [radiusInput, rUnit, arcDirBtn].forEach(b => b.classList.toggle("hidden", !(d && tool === "arc")));
     arcDirBtn.textContent = arcCW ? "CW" : "CCW";
-    ["sepA", "sepC", "sepD"].forEach(i => $(i).classList.toggle("hidden", !active));
+    ["sepA", "sepD"].forEach(i => $(i).classList.toggle("hidden", !active));
     $("sepB").classList.toggle("hidden", !d);
     drawBtn.classList.toggle("on", mode === "draw");
     eraseBtn.classList.toggle("on", mode === "erase");
@@ -441,6 +466,7 @@ function enterDraw(p) {
     active = true; editing = p; arcC = null; undoS = []; redoS = [];
     if (p && p.hidden) { p.hidden = false; list(); }
     draft = { segs: p ? structuredClone(p.segs) : [], tail: null };
+    initSegs = JSON.stringify(draft.segs);
     mode = "draw"; tool = "segment";
     ui(); render();
     msg(p ? t("snapToContinue") : t("clickStart"));
@@ -452,8 +478,8 @@ function confirmPath() {
         active = false; editing = null; draft = { segs: [], tail: null }; arcC = null; dirty = true;
         ui(); list(); render();
     };
-    if (editing) { editing.segs = draft.segs; done(); }
-    else askName(t("pathName"), t("pathDefault", { n: paths.length + 1 }), n => { paths.push({ name: n, color: palette[paths.length % 15], segs: draft.segs }); done(); }, 10);
+    if (editing) { gSnap(); editing.segs = draft.segs; done(); }
+    else askName(t("pathName"), t("pathDefault", { n: paths.length + 1 }), n => { gSnap(); paths.push({ name: n, color: palette[paths.length % 15], segs: draft.segs }); done(); }, 10);
 }
 
 // ---------- サイドバー ----------
@@ -465,7 +491,7 @@ function list() {
         const eye = document.createElement("button"), off = p.hidden === true;
         eye.className = "eye"; eye.title = t("eyeTitle");
         eye.innerHTML = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>${off ? '<path d="M3 3l18 18"/>' : ""}</svg>`;
-        eye.onclick = () => { p.hidden = !off; dirty = true; list(); render(); };
+        eye.onclick = () => { gSnap(); p.hidden = !off; dirty = true; list(); render(); };
         d.append(i, s, eye);
         d.addEventListener("contextmenu", e => { e.preventDefault(); showMenu(p, e.clientX, e.clientY); });
         pathList.appendChild(d);
@@ -489,16 +515,16 @@ function showMenu(p, x, y) {
         palette.forEach(c => {
             const b = document.createElement("b");
             b.style.background = c;
-            b.onclick = ev => { ev.stopPropagation(); p.color = c; dirty = true; hideMenu(); list(); render(); };
+            b.onclick = ev => { ev.stopPropagation(); gSnap(); p.color = c; dirty = true; hideMenu(); list(); render(); };
             g.appendChild(b);
         });
         menu.appendChild(g);
     });
     add(t("rename"), () => {
         hideMenu();
-        askName(t("rename"), p.name, n => { p.name = n; dirty = true; list(); }, 10);
+        askName(t("rename"), p.name, n => { gSnap(); p.name = n; dirty = true; list(); }, 10);
     });
-    add(p.showDim === false ? t("showDim") : t("hideDim"), () => { hideMenu(); p.showDim = p.showDim === false; dirty = true; list(); render(); });
+    add(p.showDim === false ? t("showDim") : t("hideDim"), () => { hideMenu(); gSnap(); p.showDim = p.showDim === false; dirty = true; list(); render(); });
     add(t("edit"), () => {
         hideMenu();
         if (active) return msg(t("confirmFirst"));
@@ -507,9 +533,11 @@ function showMenu(p, x, y) {
     add(t("delete"), () => {
         hideMenu();
         if (active && p === editing) return msg(t("confirmBeforeDelete"));
-        if (confirm(t("deleteConfirm", { name: p.name }))) { paths = paths.filter(q => q !== p); dirty = true; list(); render(); }
+        askYes(t("deleteConfirm", { name: p.name }), () => { gSnap(); paths = paths.filter(q => q !== p); dirty = true; list(); render(); });
     });
-    menu.style.left = x + "px"; menu.style.top = y + "px"; menu.style.display = "block";
+    menu.style.display = "block";
+    menu.style.left = Math.max(0, Math.min(x, innerWidth - menu.offsetWidth - 4)) + "px";
+    menu.style.top = Math.max(0, Math.min(y, innerHeight - menu.offsetHeight - 4)) + "px";
 }
 document.addEventListener("click", hideMenu);
 
@@ -536,13 +564,16 @@ scaleBtn.addEventListener("click", () => {
 });
 
 // importボタンをクリックしたとき
-importButton.addEventListener("click", () => imageInput.click());
+const guard = fn => (paths.length || dirty) ? askYes(t("discardConfirm"), fn) : fn();
+importButton.addEventListener("click", () => guard(() => imageInput.click()));
 
 // 画像が選択されたとき
 imageInput.addEventListener("change", function (event) {
     const file = event.target.files[0];
     if (!file) return;
-    fieldImage.src = URL.createObjectURL(file);
+    const old = fieldImage.dataset.objUrl; if (old) URL.revokeObjectURL(old);
+    fieldImage.dataset.objUrl = URL.createObjectURL(file); fieldImage.src = fieldImage.dataset.objUrl;
+    paths = []; gU = []; gR = []; dirty = false; draft = { segs: [], tail: null }; active = false; editing = null; arcC = null; list();
     currentImage = fieldImage; imgName = file.name; imgBlob = file;
     scale = 1; posX = 0; posY = 0;
     pxPerCm = 0; scaleMode = false; scalePts = []; radiusInput.value = 100;   // 縮尺リセット
@@ -553,12 +584,13 @@ imageInput.addEventListener("change", function (event) {
 // ---------- キャンバス操作 ----------
 canvas.addEventListener("click", function (e) {
     if (e.button !== 0 || !currentImage) return;
-    const p = local(e);
+    if (panMoved || spaceDown) { panMoved = false; return; }
+    const raw = local(e), p = (active && mode === "draw" && !scaleMode) ? snapPoint(raw) : raw;
     if (scaleMode) {
         scalePts.push(p);
         if (scalePts.length === 2) {
             const d = D(scalePts[0], scalePts[1]);
-            if (d > 0) { pxPerCm = d / 10; dirty = true; radiusInput.value = +(10 * UN[cfg.unit].k).toFixed(3); msg(t("scaleSet")); }
+            if (d > 0) { gSnap(); pxPerCm = d / 10; dirty = true; radiusInput.value = +(10 * UN[cfg.unit].k).toFixed(3); msg(t("scaleSet")); }
             scaleMode = false; scalePts = []; ui();
         }
         return render();
@@ -570,7 +602,7 @@ canvas.addEventListener("click", function (e) {
 });
 
 canvas.addEventListener("mousedown", function (e) {
-    if (e.button !== 0 || !active || mode !== "erase" || !currentImage) return;
+    if (e.button !== 0 || spaceDown || !active || mode !== "erase" || !currentImage) return;
     e.preventDefault();
     erasing = true; dragSnap = false;
     cursor = local(e);
@@ -582,11 +614,7 @@ canvas.addEventListener("mousemove", function (e) {
     shiftDown = e.shiftKey;
     ctrlDown = e.ctrlKey;
     cursor = local(e);
-    if (arcC && arcC.free && arcC.dir == null && D(cursor, arcC.c) > 6 / (scale * fit)) {   // 回転の向きを最初の動きで決定
-        const a = Math.atan2(cursor.y - arcC.c.y, cursor.x - arcC.c.x);
-        if (arcC.ref == null) arcC.ref = a;
-        else { const d = Math.atan2(Math.sin(a - arcC.ref), Math.cos(a - arcC.ref)); if (Math.abs(d) > 0.15) arcC.dir = d > 0 ? 1 : -1; }
-    }
+    if (active && mode === "draw") cursor = snapPoint(cursor); else snapHit = null;
     if (erasing && active && mode === "erase") erase(cursor);
     if (active || scaleMode) render();
 });
@@ -594,47 +622,50 @@ canvas.addEventListener("mousemove", function (e) {
 window.addEventListener("mouseup", function () { erasing = false; dragSnap = false; });
 
 // マウスホイール単体でズーム
-canvas.addEventListener("wheel", function (event) {
-    if (!currentImage) return;
-    event.preventDefault();
-
-    const rect = canvas.getBoundingClientRect();
-    const mouseX = event.clientX - rect.left - rect.width / 2;
-    const mouseY = event.clientY - rect.top - rect.height / 2;
-    const oldScale = scale;
-
-    scale = event.deltaY < 0 ? scale * 1.2 : scale / 1.2;
-    scale = Math.max(0.2, Math.min(scale, 32));
-
-    const ratio = scale / oldScale;
-    posX = mouseX - (mouseX - posX) * ratio;
-    posY = mouseY - (mouseY - posY) * ratio;
-
+function zoomAt(cx, cy, factor) {
+    const r = canvas.getBoundingClientRect(), mx = cx - r.left - r.width / 2, my = cy - r.top - r.height / 2, old = scale;
+    scale = Math.max(0.2, Math.min(scale * factor, 32));
+    posX = mx - (mx - posX) * scale / old; posY = my - (my - posY) * scale / old;
     updateImage();
+}
+canvas.addEventListener("wheel", function (e) {
+    if (!currentImage) return;
+    e.preventDefault();
+    zoomAt(e.clientX, e.clientY, e.ctrlKey ? Math.exp(-e.deltaY * 0.01) : e.deltaY < 0 ? 1.2 : 1 / 1.2);   // ctrl付き=ピンチ
 }, { passive: false });
 
-// 画像の移動(中ボタンドラッグ)
+// 画像の移動: 中/右ボタン・Space+左ドラッグ・タッチ2本指・矢印キー
 let isDragging = false, lastX = 0, lastY = 0;
-
-canvas.addEventListener("mousedown", function (event) {
-    if (event.button !== 1) return;
-    event.preventDefault();          // 自動スクロール防止
+canvas.addEventListener("contextmenu", e => e.preventDefault());
+canvas.addEventListener("mousedown", function (e) {
+    if (e.button === 0 && !spaceDown) panMoved = false;
+    if (!(e.button === 1 || e.button === 2 || (e.button === 0 && spaceDown))) return;
+    e.preventDefault();
     if (!currentImage) return;
-    isDragging = true;
-    lastX = event.clientX; lastY = event.clientY;
+    isDragging = true; panMoved = false; lastX = e.clientX; lastY = e.clientY;
 });
-
-window.addEventListener("mousemove", function (event) {
+window.addEventListener("mousemove", function (e) {
     if (!isDragging) return;
-    posX += event.clientX - lastX;
-    posY += event.clientY - lastY;
-    lastX = event.clientX; lastY = event.clientY;
+    posX += e.clientX - lastX; posY += e.clientY - lastY; panMoved = true;
+    lastX = e.clientX; lastY = e.clientY;
     updateImage();
 });
+window.addEventListener("mouseup", () => { isDragging = false; });
 
-window.addEventListener("mouseup", function (event) {
-    if (event.button === 1) isDragging = false;
+// タッチ: 2本指でパン + ピンチ拡大(1本指のタップは作図)
+const tps = new Map();
+canvas.addEventListener("pointerdown", e => { if (e.pointerType !== "mouse") tps.set(e.pointerId, { x: e.clientX, y: e.clientY }); });
+canvas.addEventListener("pointermove", e => {
+    if (!tps.has(e.pointerId) || !currentImage) return;
+    const before = [...tps.values()];
+    tps.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (tps.size !== 2) return;
+    const [a, b] = [...tps.values()], [pa, pb] = before;
+    const d0 = Math.hypot(pa.x - pb.x, pa.y - pb.y), d1 = Math.hypot(a.x - b.x, a.y - b.y);
+    posX += (a.x + b.x - pa.x - pb.x) / 2; posY += (a.y + b.y - pa.y - pb.y) / 2;
+    if (d0 > 0) zoomAt((a.x + b.x) / 2, (a.y + b.y) / 2, d1 / d0); else updateImage();
 });
+["pointerup", "pointercancel", "pointerleave"].forEach(n => canvas.addEventListener(n, e => tps.delete(e.pointerId)));
 
 // キーボード: Shift = 前の線に対して平行/垂直・接線スナップ / Ctrl = 絶対的な水平/垂直・円弧の絶対角度スナップ / Ctrl+Z = undo / Ctrl+Y = do / Esc = キャンセル
 window.addEventListener("keydown", function (e) {
@@ -646,18 +677,37 @@ window.addEventListener("keydown", function (e) {
         ctrlDown = true;
         if (active && mode === "draw") render();
     }
-    if (e.target.tagName === "INPUT") return;
+    if (!$("nameBox").classList.contains("hidden")) { if (e.key === "Escape") $("nameCancel").click(); return; }
+    if (/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) return;
+    if (e.key === " ") { spaceDown = true; canvas.style.cursor = "grab"; e.preventDefault(); }
+    const mv = { ArrowLeft: [40, 0], ArrowRight: [-40, 0], ArrowUp: [0, 40], ArrowDown: [0, -40] }[e.key];
+    if (mv && currentImage) { posX += mv[0]; posY += mv[1]; updateImage(); e.preventDefault(); }
+    if (currentImage && !e.ctrlKey && !e.metaKey) {
+        const r = canvas.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+        if (e.key === "+" || e.key === "=") zoomAt(cx, cy, 1.2);
+        else if (e.key === "-") zoomAt(cx, cy, 1 / 1.2);
+        else if (e.key === "0") { scale = 1; posX = 0; posY = 0; updateImage(); }
+    }
+    if (active && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        const k0 = e.key.toLowerCase();
+        if (k0 === "d") { mode = "draw"; arcC = null; ui(); }
+        else if (k0 === "e") { mode = "erase"; arcC = null; ui(); render(); }
+        else if (k0 === "s") { mode = "draw"; tool = "segment"; arcC = null; ui(); render(); }
+        else if (k0 === "a") { mode = "draw"; tool = "arc"; arcC = null; ui(); render(); }
+        else if (e.key === "Enter") confirmPath();
+    }
     if (e.key === "Escape") {
         arcC = null; scaleMode = false; scalePts = [];
         msgBox.classList.remove("show"); ui(); render();
     }
-    if (!active || !(e.ctrlKey || e.metaKey)) return;
+    if (!(e.ctrlKey || e.metaKey)) return;
     const k = e.key.toLowerCase();
     if (k === "z" && !e.shiftKey) { e.preventDefault(); undo(); }
     else if (k === "y" || (k === "z" && e.shiftKey)) { e.preventDefault(); redo(); }
 });
 
 window.addEventListener("keyup", function (e) {
+    if (e.key === " ") { spaceDown = false; canvas.style.cursor = ""; }
     if (e.key === "Shift") {
         shiftDown = false;
         if (active && mode === "draw") render();
@@ -730,15 +780,29 @@ function zipStore(files) {
 async function unzip(buf) {
     const u = new Uint8Array(buf), dv = new DataView(buf), out = {};
     let e = u.length - 22;
-    while (e >= 0 && dv.getUint32(e, true) !== 0x06054b50) e--;
-    if (e < 0) throw 0;
+    const minE = Math.max(0, u.length - 65557);
+    while (e >= minE && dv.getUint32(e, true) !== 0x06054b50) e--;
+    if (e < minE) throw new Error("EOCD not found");
     let p = dv.getUint32(e + 16, true);
-    for (let i = dv.getUint16(e + 10, true); i > 0; i--) {
+    const count = dv.getUint16(e + 10, true);
+    for (let i = 0; i < count; i++) {
+        if (p + 46 > u.length || dv.getUint32(p, true) !== 0x02014b50) throw new Error("Bad central directory");
         const m = dv.getUint16(p + 10, true), cs = dv.getUint32(p + 20, true), nl = dv.getUint16(p + 28, true);
         const xl = dv.getUint16(p + 30, true), cl = dv.getUint16(p + 32, true), lo = dv.getUint32(p + 42, true);
-        const name = new TextDecoder().decode(u.subarray(p + 46, p + 46 + nl));
-        const ds = lo + 30 + dv.getUint16(lo + 26, true) + dv.getUint16(lo + 28, true), raw = u.subarray(ds, ds + cs);
-        out[name] = m === 0 ? raw : new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).arrayBuffer());
+        const rawName = new TextDecoder().decode(u.subarray(p + 46, p + 46 + nl));
+        const name = rawName.replace(/\\/g, "/").split("/").pop();
+        const ds = lo + 30 + dv.getUint16(lo + 26, true) + dv.getUint16(lo + 28, true);
+        const raw = u.subarray(ds, ds + cs);
+        let data;
+        if (m === 0) {
+            data = raw;
+        } else if (m === 8 && typeof DecompressionStream !== "undefined") {
+            data = new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).arrayBuffer());
+        } else {
+            throw new Error("Unsupported compression method: " + m);
+        }
+        out[rawName] = data;
+        if (name) out[name] = data;
         p += 46 + nl + xl + cl;
     }
     return out;
@@ -755,16 +819,23 @@ async function saveHk(name) {
 }
 
 function applyProject(d) {
-    paths = (d.paths || []).map(p => ({ ...p, hidden: p.hidden === true, segs: p.segs || [] }));
-    pxPerCm = d.pxPerCm || 0;
+    const num = v => Number.isFinite(+v) ? +v : 0, pt = q => ({ x: num(q && q.x), y: num(q && q.y) });
+    paths = (d.paths || []).map(p => ({
+        name: String(p.name || "path").slice(0, 10), color: /^#[0-9a-f]{6}$/i.test(p.color) ? p.color : "#ffffff",
+        hidden: p.hidden === true, showDim: p.showDim === false ? false : undefined,
+        segs: (p.segs || []).map(s => s.type === "arc"
+            ? { type: "arc", c: pt(s.c), r: num(s.r), a0: num(s.a0), a1: num(s.a1), inc: !!s.inc, snapped: !!s.snapped, a: pt(s.a), b: pt(s.b) }
+            : { type: "line", a: pt(s.a), b: pt(s.b), snapped: !!s.snapped })
+    }));
+    pxPerCm = Number(d.pxPerCm) > 0 ? Number(d.pxPerCm) : 0; gU = []; gR = [];
     radiusInput.value = pxPerCm ? +(10 * UN[cfg.unit].k).toFixed(3) : 100;
     draft = { segs: [], tail: null }; arcC = null; active = false; editing = null; dirty = false;
-    ui(); list(); render(); msg(t("loaded"));
+    ui(); list(); render();
 }
 
 const jsonInput = $("jsonInput");
 $("save").addEventListener("click", () => currentImage ? askName(t("saveAs"), defName(), saveHk) : msg(t("importFirst")));
-$("open").addEventListener("click", () => active ? msg(t("confirmFirst")) : jsonInput.click());
+$("open").addEventListener("click", () => active ? msg(t("confirmFirst")) : guard(() => jsonInput.click()));
 jsonInput.addEventListener("change", async function (e) {
     const file = e.target.files[0];
     e.target.value = "";
@@ -774,23 +845,45 @@ jsonInput.addEventListener("change", async function (e) {
             if (!currentImage) return msg(t("importImageOrHkrn"));
             const d = JSON.parse(await file.text());
             if (d.app !== "hakarun" || !Array.isArray(d.paths)) throw 0;
-            if ((d.image.width !== nw || d.image.height !== nh) && !confirm(t("sizeMismatchConfirm"))) return;
-            return applyProject(d);
+            const go = () => { applyProject(d); msg(t("loaded")); };
+            if (d.image.width !== nw || d.image.height !== nh) askYes(t("sizeMismatchConfirm"), go); else go();
+            return;
         }
         const files = await unzip(await file.arrayBuffer());
-        const d = JSON.parse(new TextDecoder().decode(files["project.json"]));
-        if (d.app !== "hakarun" || !Array.isArray(d.paths) || !files[d.image.name]) throw 0;
-        imgName = d.image.name;
-        imgBlob = new Blob([files[d.image.name]], { type: MIME[imgName.split(".").pop().toLowerCase()] || "image/png" });
+        const projKey = Object.keys(files).find(k => k === "project.json" || k.endsWith("/project.json"));
+        if (!projKey) throw new Error("project.json missing");
+        const d = JSON.parse(new TextDecoder().decode(files[projKey]));
+        if (!Array.isArray(d.paths)) throw new Error("paths missing");
+        const rawImgName = (d.image && d.image.name) || "";
+        const baseImgName = rawImgName.replace(/\\/g, "/").split("/").pop();
+        const imgKey = [rawImgName, baseImgName, ...Object.keys(files)].find(k => k && k !== projKey && files[k] && /\.(png|jpe?g|webp|gif)$/i.test(k));
+        if (!imgKey) throw new Error("image missing");
+        imgName = baseImgName || imgKey.split("/").pop();
+        imgBlob = new Blob([files[imgKey]], { type: MIME[imgName.split(".").pop().toLowerCase()] || "image/png" });
+        const prevUrl = fieldImage.dataset.objUrl;
+        if (prevUrl) URL.revokeObjectURL(prevUrl);
+        const objUrl = URL.createObjectURL(imgBlob);
+        fieldImage.dataset.objUrl = objUrl;
         await new Promise((ok, ng) => {
-            fieldImage.addEventListener("load", ok, { once: true });
-            fieldImage.addEventListener("error", ng, { once: true });
-            fieldImage.src = URL.createObjectURL(imgBlob);
+            const onLoad = () => { cleanup(); ok(); };
+            const onError = () => { cleanup(); ng(); };
+            const cleanup = () => {
+                fieldImage.removeEventListener("load", onLoad);
+                fieldImage.removeEventListener("error", onError);
+            };
+            fieldImage.addEventListener("load", onLoad, { once: true });
+            fieldImage.addEventListener("error", onError, { once: true });
+            fieldImage.src = objUrl;
         });
         currentImage = fieldImage; scale = 1; posX = 0; posY = 0; scaleMode = false; scalePts = [];
         applyProject(d);
-        requestAnimationFrame(() => updateImage());
-    } catch (_) { msg(t("invalidFile")); }
+        if (typeof syncTopbarHeight === "function") syncTopbarHeight();
+        requestAnimationFrame(() => { layout(); updateImage(); });
+        msg(t("loaded"));
+    } catch (err) {
+        console.error("open project failed:", err);
+        msg(t("invalidFile"));
+    }
 });
 
 function exportPng(name) {
@@ -838,11 +931,20 @@ function askName(label, def, cb, max = 60) {
     const close = () => { box.classList.add("hidden"); inp.onkeydown = null; };
     lbl.textContent = label || "";
     lbl.style.display = label ? "block" : "none";
-    inp.maxLength = max; inp.value = def;
+    inp.classList.remove("hidden"); inp.maxLength = max; inp.value = def;
     box.classList.remove("hidden"); inp.focus(); inp.select();
     $("nameOk").onclick = () => { const v = inp.value.trim(); if (v) { close(); cb(v); } };
     $("nameCancel").onclick = close;
     inp.onkeydown = e => { if (e.key === "Enter") $("nameOk").onclick(); if (e.key === "Escape") close(); };
+}
+
+function askYes(label, cb) {
+    const inp = $("nameInput"), box = $("nameBox"), lbl = $("nameLabel");
+    const close = () => { box.classList.add("hidden"); inp.classList.remove("hidden"); };
+    lbl.textContent = label; lbl.style.display = "block"; inp.classList.add("hidden");
+    box.classList.remove("hidden");
+    $("nameOk").onclick = () => { close(); cb(); };
+    $("nameCancel").onclick = close;
 }
 
 function applyCfg() {
@@ -856,8 +958,7 @@ document.querySelectorAll("#settings [data-k]").forEach(el => {
     el.addEventListener("input", () => {
         const v = cb ? el.checked : el.type === "range" ? +el.value : el.value;
         if (k === "unit" && pxPerCm) radiusInput.value = +(radiusInput.value / UN[cfg.unit].k * UN[v].k).toFixed(3);
-        cfg[k] = v; $("nameBox").classList.add("hidden");
-applyCfg();
+        cfg[k] = v; applyCfg();
     });
 });
 $("gear").addEventListener("click", e => { e.stopPropagation(); $("settings").classList.toggle("hidden"); });
@@ -868,3 +969,22 @@ $("nameBox").classList.add("hidden");
 applyCfg();
 
 window.addEventListener("hakarun:langchange", () => { ui(); list(); render(); });
+
+// ---------- キャンセル / ツールバー高さ / トリセツ ----------
+function exitDraw() {
+    active = false; editing = null; draft = { segs: [], tail: null }; arcC = null; snapHit = null;
+    ui(); list(); render();
+}
+function cancelDraw() {
+    if (!active) return;
+    if (JSON.stringify(draft.segs) === initSegs) exitDraw(); else askYes(t("discardConfirm"), exitDraw);
+}
+cancelBtn.addEventListener("click", cancelDraw);
+$("help").addEventListener("click", () => window.open("manual.html", "_blank"));
+
+function syncTopbarHeight() {
+    const tb = document.querySelector(".topbar");
+    document.documentElement.style.setProperty("--topbar-h", tb.offsetHeight + "px");
+    updateImage();
+}
+new ResizeObserver(syncTopbarHeight).observe(document.querySelector(".topbar"));

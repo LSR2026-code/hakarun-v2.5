@@ -27,16 +27,18 @@
         <input type="number" id="radius" value="100" min="0.1" step="any" class="hidden">
         <span id="rUnit" class="hidden">px</span>
         <button id="arcDir" class="hidden" data-i18n-title="arcDirTitle" title="arc direction">CW</button>
-        <span class="sep hidden" id="sepC"></span>
-        <button id="undo" class="hidden" data-i18n="undo">undo</button>
-        <button id="do" class="hidden" data-i18n="do">do</button>
+        <span class="sep" id="sepC"></span>
+        <button id="undo" data-i18n="undo">undo</button>
+        <button id="do" data-i18n="do">do</button>
         <span class="sep hidden" id="sepD"></span>
+        <button id="cancelDraw" class="hidden" data-i18n="cancel">cancel</button>
         <button id="confirmPath" class="hidden" data-i18n="confirmPath">confirm path</button>
         <span class="sep" style="margin-left:auto"></span>
         <button id="save" data-i18n="save">save</button>
         <button id="open" data-i18n="open">open</button>
-        <input type="file" id="jsonInput" accept=".hkrn,.zip,.json" hidden>
+        <input type="file" id="jsonInput" accept=".hkrn,.hk,.zip,.json" hidden>
         <button id="export" data-i18n="export">export</button>
+        <button id="help" data-i18n-title="helpTitle" title="manual">?</button>
         <button id="gear" data-i18n-title="gearTitle" title="settings">⚙</button>
     </section>
 
