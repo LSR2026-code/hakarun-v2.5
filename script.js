@@ -178,9 +178,15 @@ function snapArcPoint(cur, base, arcCtx) {
     return { x: base.x, y: cur.y };
 }
 
+// 円弧の進行方向(true: CW / false: CCW)。中心と始点の接線から決まる
+function tangentInc(c, tail, t) {
+    const a0 = Math.atan2(tail.y - c.y, tail.x - c.x);
+    return (-Math.sin(a0) * t.x + Math.cos(a0) * t.y) > 0;
+}
+
 function arcSeg(c, r, tail, t, end, inc0, snapped = false) {
     const a0 = Math.atan2(tail.y - c.y, tail.x - c.x);
-    const inc = inc0 !== undefined ? inc0 : (-Math.sin(a0) * t.x + Math.cos(a0) * t.y) > 0;
+    const inc = inc0 !== undefined ? inc0 : tangentInc(c, tail, t);
     const a1r = Math.atan2(end.y - c.y, end.x - c.x);
     const d = inc ? mod(a1r - a0) : mod(a0 - a1r);
     const a1 = a0 + (inc ? d : -d);
@@ -217,7 +223,7 @@ function preview() {
     }
     if (tool === "arc" && arcC) {
         const endPt = snapArcPoint(cursor, arcC.c, arcC);
-        return arcSeg(arcC.c, arcC.r, draft.tail, arcC.free ? null : endTangent(draft.segs[draft.segs.length - 1]), endPt, arcC.free ? arcCW : undefined, !arcC.free);
+        return arcSeg(arcC.c, arcC.r, draft.tail, arcC.free ? null : endTangent(draft.segs[draft.segs.length - 1]), endPt, arcCW, !arcC.free);
     }
     return null;
 }
@@ -416,6 +422,8 @@ function draw(p) {
         if (!free) {
             const tc = tangentCircle(p);
             arcC = { c: tc.c, r: tc.r, free: false };
+            arcCW = tangentInc(tc.c, draft.tail, endTangent(draft.segs[draft.segs.length - 1]));
+            arcDirBtn.textContent = arcCW ? "CW" : "CCW";
             radiusInput.value = +(pxPerCm ? tc.r / pxPerCm * UN[cfg.unit].k : tc.r).toFixed(3);
             return;
         }
@@ -427,7 +435,7 @@ function draw(p) {
         return;
     }
     const endPt = snapArcPoint(p, arcC.c, arcC);
-    const s = arcSeg(arcC.c, arcC.r, draft.tail, arcC.free ? null : endTangent(draft.segs[draft.segs.length - 1]), endPt, arcC.free ? arcCW : undefined, !arcC.free);
+    const s = arcSeg(arcC.c, arcC.r, draft.tail, arcC.free ? null : endTangent(draft.segs[draft.segs.length - 1]), endPt, arcCW, !arcC.free);
     snap();
     draft.segs.push(s);
     draft.tail = s.b;
@@ -550,7 +558,19 @@ arcButton.addEventListener("click", () => { tool = "arc"; arcC = null; ui(); ren
 undoBtn.addEventListener("click", undo);
 doBtn.addEventListener("click", redo);
 confirmBtn.addEventListener("click", confirmPath);
-radiusInput.addEventListener("input", render);
+radiusInput.addEventListener("input", () => {
+    // 入力した半径に合わせて中心を動かす（始点はランの端点のまま、接線方向も保つ）
+    if (arcC && draft.tail) {
+        const r = rpx();
+        if (r > 1e-6) {
+            const dx = arcC.c.x - draft.tail.x, dy = arcC.c.y - draft.tail.y;
+            const d = Math.hypot(dx, dy) || 1;
+            arcC.c = { x: draft.tail.x + dx / d * r, y: draft.tail.y + dy / d * r };
+            arcC.r = r;
+        }
+    }
+    render();
+});
 arcDirBtn.addEventListener("click", () => {
     arcCW = !arcCW;
     ui();
