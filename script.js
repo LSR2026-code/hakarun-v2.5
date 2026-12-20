@@ -55,7 +55,11 @@ function msg(t, ms = 2500) {
 // ---------- 幾何 ----------
 const D = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 const mod = x => ((x % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
-const fmtLen = px => pxPerCm ? (px / pxPerCm * UN[cfg.unit].k).toFixed(UN[cfg.unit].d) + " " + cfg.unit : px.toFixed(1) + " px";
+const fmtLen = px => {
+    if (!pxPerCm) return px.toFixed(1) + " px";
+    const v = px / pxPerCm * UN[cfg.unit].k;
+    return (cfg.unit === "mm" ? String(Math.round(v)) : v.toFixed(UN[cfg.unit].d)) + " " + cfg.unit;
+};
 const rpx = () => { const v = parseFloat(radiusInput.value) || 1; return pxPerCm ? v / UN[cfg.unit].k * pxPerCm : v; };
 
 function local(e) {
@@ -85,11 +89,24 @@ function endTangent(s) {
     return s.inc ? { x: -Math.sin(t), y: Math.cos(t) } : { x: Math.sin(t), y: -Math.cos(t) };
 }
 
-// 直前の線の終点で接する円の中心(カーソル側に置く)
+// 直前の線の終点で接し、カーソル位置を通る円の中心と半径を動的に計算
+function tangentCircle(cur) {
+    const t = endTangent(draft.segs[draft.segs.length - 1]), tl = draft.tail;
+    const dx = cur.x - tl.x, dy = cur.y - tl.y;
+    const nx = -t.y, ny = t.x; // 終点の法線ベクトル
+    const dN = dx * nx + dy * ny;
+    const d2 = dx * dx + dy * dy;
+    if (Math.abs(dN) < 1e-3 || d2 < 1e-3) {
+        const r = rpx();
+        const s = Math.sign(dN) || 1;
+        return { c: { x: tl.x + nx * s * r, y: tl.y + ny * s * r }, r };
+    }
+    const rSigned = d2 / (2 * dN);
+    const r = Math.abs(rSigned);
+    return { c: { x: tl.x + nx * rSigned, y: tl.y + ny * rSigned }, r };
+}
 function centerFor(cur) {
-    const t = endTangent(draft.segs[draft.segs.length - 1]), tl = draft.tail, r = rpx();
-    const s = Math.sign(t.x * (cur.y - tl.y) - t.y * (cur.x - tl.x)) || 1;
-    return { x: tl.x - t.y * s * r, y: tl.y + t.x * s * r };
+    return tangentCircle(cur).c;
 }
 
 // segment描画時のスナップ処理
@@ -115,8 +132,45 @@ function snapLineEnd(cur) {
     return { p: cur, snapped: false };
 }
 
-// arcの中心または終点をCtrl押下時に絶対角度(水平・垂直 = 90°刻み)へスナップ
-function snapArcPoint(cur, base) {
+// arcの中心または終点をCtrl押下時に角度スナップ
+// arcC が存在し、かつ相対スナップ(!arcC.free)でShift押下中にCtrlを同時押しした場合は中心角を15°刻みでスナップ
+function snapArcPoint(cur, base, arcCtx) {
+    const prev = draft.segs[draft.segs.length - 1];
+    // 中心点指定中 (!arcCtx): Shift で直前の線に対して相対スナップ (接線/法線方向)
+    if (!arcCtx && shiftDown && prev) {
+        const dx = cur.x - base.x, dy = cur.y - base.y;
+        const t = endTangent(prev);
+        const n = { x: -t.y, y: t.x };
+        const projT = dx * t.x + dy * t.y;
+        const projN = dx * n.x + dy * n.y;
+        if (Math.abs(projT) >= Math.abs(projN)) {
+            return { x: base.x + t.x * projT, y: base.y + t.y * projT };
+        }
+        return { x: base.x + n.x * projN, y: base.y + n.y * projN };
+    }
+    // 終点指定中 (arcCtx): Shift で直前の線/始点方向に対する相対スナップ(segmentに近い操作感)
+    if (arcCtx && shiftDown && draft.tail) {
+        const refVec = prev ? endTangent(prev) : (() => {
+            const vx = draft.tail.x - base.x, vy = draft.tail.y - base.y;
+            const len = Math.hypot(vx, vy) || 1;
+            return { x: -vy / len, y: vx / len };
+        })();
+        const nVec = { x: -refVec.y, y: refVec.x };
+        const dx = cur.x - base.x, dy = cur.y - base.y;
+        const projT = dx * refVec.x + dy * refVec.y;
+        const projN = dx * nVec.x + dy * nVec.y;
+        const snappedEnd = Math.abs(projT) >= Math.abs(projN)
+            ? { x: base.x + refVec.x * projT, y: base.y + refVec.y * projT }
+            : { x: base.x + nVec.x * projN, y: base.y + nVec.y * projN };
+        if (!ctrlDown) return snappedEnd;
+        // Shift + Ctrl 同時押し時は中心角を15°刻みでスナップ
+        const a0 = Math.atan2(draft.tail.y - base.y, draft.tail.x - base.x);
+        const r = D(draft.tail, base);
+        const curA = Math.atan2(snappedEnd.y - base.y, snappedEnd.x - base.y);
+        const step = Math.PI / 12;
+        const a1 = a0 + Math.round((curA - a0) / step) * step;
+        return { x: base.x + r * Math.cos(a1), y: base.y + r * Math.sin(a1) };
+    }
     if (!ctrlDown) return cur;
     const dx = cur.x - base.x, dy = cur.y - base.y;
     if (Math.abs(dx) >= Math.abs(dy)) return { x: cur.x, y: base.y };
@@ -161,69 +215,67 @@ function preview() {
         return { type: "line", a: draft.tail, b: p, snapped };
     }
     if (tool === "arc" && arcC) {
-        const endPt = snapArcPoint(cursor, arcC.c);
+        const endPt = snapArcPoint(cursor, arcC.c, arcC);
         return arcSeg(arcC.c, arcC.r, draft.tail, arcC.free ? null : endTangent(draft.segs[draft.segs.length - 1]), endPt, arcC.free ? arcCW : undefined, !arcC.free);
     }
     return null;
 }
 
 function build(f, exp) {
-    let h = "", back = "";
+    let h = "", back = "", topText = "";
     const lw = LW[cfg.line - 1], ts = TS[cfg.text - 1], aw = lw * 0.75;   // 補助線は本線の0.75倍
-    const poly = (s, c) => `<polyline points="${pts(s).map(q => q.x + "," + q.y).join(" ")}" fill="none" stroke="${c}" stroke-width="${LW[cfg.line - 1] * f}" stroke-linecap="round"/>`;
+    const borderRatio = 0.45 + (cfg.line - 1) * 0.12; // 線の細さに合わせて縁取り太さも変化
+    const poly = (s, c) => {
+        const pstr = pts(s).map(q => q.x + "," + q.y).join(" ");
+        return `<polyline points="${pstr}" fill="none" stroke="#000" stroke-width="${lw * (1 + borderRatio) * f}" stroke-linecap="round" stroke-linejoin="round"/>` +
+               `<polyline points="${pstr}" fill="none" stroke="${c}" stroke-width="${lw * f}" stroke-linecap="round" stroke-linejoin="round"/>`;
+    };
     const dot = (q, c, r = lw * 1.75) => `<circle cx="${q.x}" cy="${q.y}" r="${r * f}" fill="${c}" stroke="#fff" stroke-width="${lw * 0.6 * f}"/>`;
-    const T = (x, y, t) => `<text x="${x}" y="${y}" text-anchor="middle" dominant-baseline="middle" font-size="${TS[cfg.text - 1] * f}" font-weight="500" fill="#fff" stroke="#000" stroke-width="${ts * 0.17 * f}" stroke-linejoin="round" paint-order="stroke" font-family="sans-serif">${t}</text>`;
+    const T = (x, y, t, col = "#fff") => `<text x="${x}" y="${y}" text-anchor="middle" dominant-baseline="middle" font-size="${TS[cfg.text - 1] * f}" font-weight="500" fill="${col}" stroke="#000" stroke-width="${ts * 0.17 * f}" stroke-linejoin="round" paint-order="stroke" font-family="sans-serif">${t}</text>`;
     // 角度の線: 白+黒縁取り(dash=true で点線)
     const P = (c0, r, a0, a1, dash) => {
         const q = [];
         for (let i = 0; i <= 40; i++) { const t = a0 + (a1 - a0) * i / 40; q.push((c0.x + r * Math.cos(t)) + "," + (c0.y + r * Math.sin(t))); }
         const pl = `points="${q.join(" ")}" fill="none"` + (dash ? ` stroke-dasharray="${5 * f} ${4 * f}"` : "");
-        return `<polyline ${pl} stroke="#000" stroke-width="${aw * 2.3 * f}"/><polyline ${pl} stroke="#fff" stroke-width="${aw * f}"/>`;
+        return `<polyline ${pl} stroke="#000" stroke-width="${aw * (1 + borderRatio) * f}"/><polyline ${pl} stroke="#fff" stroke-width="${aw * f}"/>`;
     };
     const L = (a, b, c) => `<line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" stroke="${c}" stroke-width="${aw * f}" stroke-dasharray="${5 * f} ${5 * f}"/>`;
     const deg = r => (r * 180 / Math.PI).toFixed(1) + "°";
     const at = (c0, r, a) => ({ x: c0.x + r * Math.cos(a), y: c0.y + r * Math.sin(a) });
 
-    // 注記: 線は背面(back)、文字と点は前面
+    // 注記: 線・延長点線は背面(back)、文字は無条件で最前面(topText)
     const ALL = { len: true, ang: true, rad: true, cang: true };
     const annot = (v, c, fl) => {
         let o = "";
         v.forEach((s, i) => {
             if (s.type === "line") {
-                if (fl.len) o += T((s.a.x + s.b.x) / 2, (s.a.y + s.b.y) / 2 - 12 * f, fmtLen(D(s.a, s.b)));
+                if (fl.len) topText += T((s.a.x + s.b.x) / 2, (s.a.y + s.b.y) / 2 - 12 * f, fmtLen(D(s.a, s.b)));
             } else if (fl.rad || fl.cang) {
                 const sw = s.a1 - s.a0, m = s.a0 + sw / 2, rr = Math.min(18 * f, s.r * 0.45);
                 o += dot(s.c, c, lw * 1.5);
                 if (fl.rad) {
                     back += L(s.c, s.a, c) + L(s.c, s.b, c);
-                    o += T((s.c.x + s.b.x) / 2, (s.c.y + s.b.y) / 2 - 10 * f, fmtLen(s.r));
+                    topText += T((s.c.x + s.b.x) / 2, (s.c.y + s.b.y) / 2 - 10 * f, fmtLen(s.r));
                 }
                 if (fl.cang) {
                     back += P(s.c, rr, s.a0, s.a1);
                     const q1 = at(s.c, rr + 16 * f, m);
-                    o += T(q1.x, q1.y, deg(Math.abs(sw)));
+                    topText += T(q1.x, q1.y, deg(Math.abs(sw)), "#22c55e");
                 }
             }
             const q = v[i - 1];
             if (fl.ang && q && ((q.type === "line" && s.type === "line") || !s.snapped)) {
-                if (q.type === "line" && s.type === "line") {
-                    const { a1, d } = jd(q, s), inner = Math.abs(d), sg = Math.sign(d) || 1, out = 2 * Math.PI - inner, r = 18 * f;
-                    back += P(s.a, r, a1, a1 + d) + P(s.a, r, a1, a1 - sg * out, true);
-                    const p1 = at(s.a, r + 16 * f, a1 + d / 2), p2 = at(s.a, r + 16 * f, a1 - sg * out / 2);
-                    o += T(p1.x, p1.y, deg(inner)) + T(p2.x, p2.y, deg(out));
-                } else {
-                    // スナップなしのarc接続: 前の進行方向(接線)から何度曲がれば次の方向(接線)になるかを表示
-                    const t1 = endTangent(q), t2 = startTangent(s);
-                    const a1 = Math.atan2(t1.y, t1.x);
-                    const d = Math.atan2(Math.sin(Math.atan2(t2.y, t2.x) - a1), Math.cos(Math.atan2(t2.y, t2.x) - a1));
-                    const turn = Math.abs(d), r = 18 * f, gl = 44 * f;
-                    if (turn > 0.005) {
-                        back += L(s.a, { x: s.a.x + t1.x * gl, y: s.a.y + t1.y * gl }, c);
-                        back += L(s.a, { x: s.a.x + t2.x * gl, y: s.a.y + t2.y * gl }, c);
-                        back += P(s.a, r, a1, a1 + d);
-                        const p1 = at(s.a, r + 16 * f, a1 + d / 2);
-                        o += T(p1.x, p1.y, deg(turn));
-                    }
+                // 直前の進行方向(接線)から何度曲がるかを表示 + 延長線状の点線
+                const t1 = endTangent(q), t2 = startTangent(s);
+                const a1 = Math.atan2(t1.y, t1.x);
+                const d = Math.atan2(Math.sin(Math.atan2(t2.y, t2.x) - a1), Math.cos(Math.atan2(t2.y, t2.x) - a1));
+                const turn = Math.abs(d), r = 18 * f, ext = 42 * f;
+                if (turn > 0.005) {
+                    back += L(s.a, { x: s.a.x + t1.x * ext, y: s.a.y + t1.y * ext }, c);
+                    back += L(s.a, { x: s.a.x + t2.x * ext, y: s.a.y + t2.y * ext }, c);
+                    back += P(s.a, r, a1, a1 + d);
+                    const p1 = at(s.a, r + 16 * f, a1 + d / 2);
+                    topText += T(p1.x, p1.y, deg(turn), "#22c55e");
                 }
             }
         });
@@ -258,9 +310,10 @@ function build(f, exp) {
         // 円弧の中心と円のガイド
         if (mode === "draw" && tool === "arc" && draft.tail && (arcC || cursor)) {
             const snapArc = shiftDown && draft.segs.length > 0;
-            const freeCursor = snapArcPoint(cursor, draft.tail);
-            const cc = arcC ? arcC.c : snapArc ? centerFor(cursor) : freeCursor;
-            const r = arcC ? arcC.r : snapArc ? rpx() : D(draft.tail, freeCursor);
+            const freeCursor = snapArcPoint(cursor, draft.tail, arcC);
+            const tc = snapArc ? tangentCircle(cursor) : null;
+            const cc = arcC ? arcC.c : snapArc ? tc.c : freeCursor;
+            const r = arcC ? arcC.r : snapArc ? tc.r : D(draft.tail, freeCursor);
             h += `<circle cx="${cc.x}" cy="${cc.y}" r="${r}" fill="none" stroke="${c}" stroke-width="${aw * f}" stroke-dasharray="${6 * f} ${6 * f}" opacity="0.6"/>`;
             h += dot(cc, "#ffffff", 3.5);
         }
@@ -270,7 +323,8 @@ function build(f, exp) {
     if (pxPerCm && nw) {
         const m = 0.02 * Math.min(nw, nh), bl = 10 * pxPerCm;
         const d = `M${m} ${m - 6 * f}V${m + 6 * f}M${m} ${m}H${m + bl}M${m + bl} ${m - 6 * f}V${m + 6 * f}`;
-        h += `<path d="${d}" stroke="#000" stroke-width="${aw * 2.3 * f}" fill="none"/><path d="${d}" stroke="#fff" stroke-width="${aw * f}" fill="none"/>` + T(m + bl / 2, m + 16 * f, fmtLen(bl));
+        h += `<path d="${d}" stroke="#000" stroke-width="${aw * 2.3 * f}" fill="none"/><path d="${d}" stroke="#fff" stroke-width="${aw * f}" fill="none"/>`;
+        topText += T(m + bl / 2, m + 16 * f, fmtLen(bl));
     }
 
     // 縮尺設定中
@@ -281,7 +335,7 @@ function build(f, exp) {
         sp.forEach(q => h += dot(q, "#ffe04a"));
     }
 
-    return back + h;
+    return back + h + topText;
 }
 
 function render() {
@@ -334,15 +388,20 @@ function draw(p) {
     const free = !draft.segs.length || !shiftDown;   // Shift押下時のみ接線スナップ
     if (!draft.tail) return startTail(p);
     if (!arcC) {
-        if (!free) { arcC = { c: centerFor(p), r: rpx(), free: false }; return; }
-        const cp = snapArcPoint(p, draft.tail);
+        if (!free) {
+            const tc = tangentCircle(p);
+            arcC = { c: tc.c, r: tc.r, free: false };
+            radiusInput.value = +(pxPerCm ? tc.r / pxPerCm * UN[cfg.unit].k : tc.r).toFixed(3);
+            return;
+        }
+        const cp = snapArcPoint(p, draft.tail, arcC);
         const r = D(draft.tail, cp);
         if (r < 1) return;
         arcC = { c: cp, r, free: true, ref: null, dir: null };
         radiusInput.value = +(pxPerCm ? r / pxPerCm * UN[cfg.unit].k : r).toFixed(3);
         return;
     }
-    const endPt = snapArcPoint(p, arcC.c);
+    const endPt = snapArcPoint(p, arcC.c, arcC);
     const s = arcSeg(arcC.c, arcC.r, draft.tail, arcC.free ? null : endTangent(draft.segs[draft.segs.length - 1]), endPt, arcC.free ? arcCW : undefined, !arcC.free);
     snap();
     draft.segs.push(s);
@@ -696,7 +755,8 @@ async function saveHk(name) {
 }
 
 function applyProject(d) {
-    paths = d.paths; pxPerCm = d.pxPerCm || 0;
+    paths = (d.paths || []).map(p => ({ ...p, hidden: p.hidden === true, segs: p.segs || [] }));
+    pxPerCm = d.pxPerCm || 0;
     radiusInput.value = pxPerCm ? +(10 * UN[cfg.unit].k).toFixed(3) : 100;
     draft = { segs: [], tail: null }; arcC = null; active = false; editing = null; dirty = false;
     ui(); list(); render(); msg(t("loaded"));
@@ -728,7 +788,8 @@ jsonInput.addEventListener("change", async function (e) {
             fieldImage.src = URL.createObjectURL(imgBlob);
         });
         currentImage = fieldImage; scale = 1; posX = 0; posY = 0; scaleMode = false; scalePts = [];
-        applyProject(d); updateImage();
+        applyProject(d);
+        requestAnimationFrame(() => updateImage());
     } catch (_) { msg(t("invalidFile")); }
 });
 
@@ -773,8 +834,11 @@ const safe = n => n.replace(/[\\/:*?"<>|]/g, "_");
 const defName = () => imgName.replace(/\.[^.]+$/, "") || "hakarun";
 
 function askName(label, def, cb, max = 60) {
-    const inp = $("nameInput"), box = $("nameBox"), close = () => box.classList.add("hidden");
-    $("nameLabel").textContent = label; inp.maxLength = max; inp.value = def;
+    const inp = $("nameInput"), box = $("nameBox"), lbl = $("nameLabel");
+    const close = () => { box.classList.add("hidden"); inp.onkeydown = null; };
+    lbl.textContent = label || "";
+    lbl.style.display = label ? "block" : "none";
+    inp.maxLength = max; inp.value = def;
     box.classList.remove("hidden"); inp.focus(); inp.select();
     $("nameOk").onclick = () => { const v = inp.value.trim(); if (v) { close(); cb(v); } };
     $("nameCancel").onclick = close;
@@ -792,13 +856,15 @@ document.querySelectorAll("#settings [data-k]").forEach(el => {
     el.addEventListener("input", () => {
         const v = cb ? el.checked : el.type === "range" ? +el.value : el.value;
         if (k === "unit" && pxPerCm) radiusInput.value = +(radiusInput.value / UN[cfg.unit].k * UN[v].k).toFixed(3);
-        cfg[k] = v; applyCfg();
+        cfg[k] = v; $("nameBox").classList.add("hidden");
+applyCfg();
     });
 });
 $("gear").addEventListener("click", e => { e.stopPropagation(); $("settings").classList.toggle("hidden"); });
 $("settings").addEventListener("click", e => e.stopPropagation());
 document.addEventListener("click", () => $("settings").classList.add("hidden"));
 
+$("nameBox").classList.add("hidden");
 applyCfg();
 
 window.addEventListener("hakarun:langchange", () => { ui(); list(); render(); });
