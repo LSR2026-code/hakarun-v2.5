@@ -4,7 +4,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>はかるん</title>
+    <title data-i18n="appTitle">はかるん v2.5</title>
         <link rel="icon" type="image/png" href="favicon.png">
     <link rel="icon" href="favicon.ico">
     <link rel="stylesheet" href="style.css">
@@ -15,29 +15,29 @@
     <section class="topbar">
         <h1>はかるん v2.5</h1>
 
-        <button id="import">import</button>
+        <button id="import" data-i18n="import">import</button>
         <input type="file" id="imageInput" accept="image/*" hidden>
-        <button id="defineScale">define scale</button>
+        <button id="defineScale" data-i18n="defineScale">define scale</button>
         <span class="sep hidden" id="sepA"></span>
-        <button id="draw" class="hidden">draw</button>
-        <button id="erase" class="hidden">erase</button>
+        <button id="draw" class="hidden" data-i18n="draw">draw</button>
+        <button id="erase" class="hidden" data-i18n="erase">erase</button>
         <span class="sep hidden" id="sepB"></span>
-        <button id="segment" class="hidden">segment</button>
-        <button id="arc" class="hidden">arc</button>
+        <button id="segment" class="hidden" data-i18n="segment">segment</button>
+        <button id="arc" class="hidden" data-i18n="arc">arc</button>
         <input type="number" id="radius" value="100" min="0.1" step="any" class="hidden">
         <span id="rUnit" class="hidden">px</span>
-        <button id="arcDir" class="hidden" title="arc direction">CW</button>
+        <button id="arcDir" class="hidden" data-i18n-title="arcDirTitle" title="arc direction">CW</button>
         <span class="sep hidden" id="sepC"></span>
-        <button id="undo" class="hidden">undo</button>
-        <button id="do" class="hidden">do</button>
+        <button id="undo" class="hidden" data-i18n="undo">undo</button>
+        <button id="do" class="hidden" data-i18n="do">do</button>
         <span class="sep hidden" id="sepD"></span>
-        <button id="confirmPath" class="hidden">confirm path</button>
+        <button id="confirmPath" class="hidden" data-i18n="confirmPath">confirm path</button>
         <span class="sep" style="margin-left:auto"></span>
-        <button id="save">save</button>
-        <button id="open">open</button>
+        <button id="save" data-i18n="save">save</button>
+        <button id="open" data-i18n="open">open</button>
         <input type="file" id="jsonInput" accept=".hkrn,.zip,.json" hidden>
-        <button id="export">export</button>
-        <button id="gear" title="settings">⚙</button>
+        <button id="export" data-i18n="export">export</button>
+        <button id="gear" data-i18n-title="gearTitle" title="settings">⚙</button>
     </section>
 
     <main>
@@ -50,37 +50,48 @@
         </section>
 
         <section class="sidebar">
-            <button id="newPath">＋ new path</button>
+            <button id="newPath" data-i18n="newPath">＋ new path</button>
             <div id="pathList"></div>
         </section>
     </main>
 
     <div id="settings" class="hidden">
-        <div class="grp">Show on all paths</div>
-        <label><input type="checkbox" data-k="len"> length</label>
-        <label><input type="checkbox" data-k="ang"> angle</label>
-        <label><input type="checkbox" data-k="rad"> arc radius</label>
-        <label><input type="checkbox" data-k="cang"> arc central angle</label>
-        <div class="grp">Text size</div>
+        <div class="grp" data-i18n="showAll">Show on all paths</div>
+        <label><input type="checkbox" data-k="len"> <span data-i18n="optLen">length</span></label>
+        <label><input type="checkbox" data-k="ang"> <span data-i18n="optAng">angle</span></label>
+        <label><input type="checkbox" data-k="rad"> <span data-i18n="optRad">arc radius</span></label>
+        <label><input type="checkbox" data-k="cang"> <span data-i18n="optCang">arc central angle</span></label>
+        <div class="grp" data-i18n="grpText">Text size</div>
         <input type="range" min="1" max="5" step="1" data-k="text">
-        <div class="grp">Line width</div>
+        <div class="grp" data-i18n="grpLine">Line width</div>
         <input type="range" min="1" max="5" step="1" data-k="line">
-        <div class="grp">Unit</div>
+        <div class="grp" data-i18n="grpUnit">Unit</div>
         <select data-k="unit"><option>mm</option><option>cm</option><option>m</option></select>
-        <div class="grp">Theme</div>
-        <select data-k="theme"><option value="dark">dark</option><option value="light">light</option></select>
+        <div class="grp" data-i18n="grpTheme">Theme</div>
+        <select data-k="theme"><option value="dark" data-i18n="themeDark">dark</option><option value="light" data-i18n="themeLight">light</option></select>
+        <div class="grp">Language</div>
+        <select id="langSelect" aria-label="Language">
+            <option value="ja">日本語</option>
+            <option value="en">English</option>
+            <option value="zh">简体中文</option>
+            <option value="es">Español</option>
+            <option value="ru">Русский</option>
+            <option value="ko">한국어</option>
+            <option value="fr">Français</option>
+        </select>
     </div>
 
     <div id="nameBox" class="hidden">
         <div class="card">
             <label id="nameLabel"></label>
             <input id="nameInput">
-            <div class="row"><button id="nameCancel">cancel</button><button id="nameOk" class="on">OK</button></div>
+            <div class="row"><button id="nameCancel" data-i18n="cancel">cancel</button><button id="nameOk" class="on" data-i18n="ok">OK</button></div>
         </div>
     </div>
 
     <div id="menu"></div>
 
+    <script src="i18n.js"></script>
     <script src="script.js"></script>
 
 </body>

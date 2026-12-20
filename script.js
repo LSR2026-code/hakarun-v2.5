@@ -1,3 +1,4 @@
+const t = (k, p) => (window.hakarunI18n ? window.hakarunI18n.t(k, p) : k);
 const $ = id => document.getElementById(id);
 
 // HTML要素を取得
@@ -304,7 +305,7 @@ function startTail(p) {
         snap();
         draft.segs = s.slice().reverse().map(rev);
         draft.tail = draft.segs[draft.segs.length - 1].b;
-    } else msg("Draw from the edge.");
+    } else msg(t("drawFromEdge"));
 }
 
 function draw(p) {
@@ -352,7 +353,7 @@ function draw(p) {
 function erase(p) {
     const i = hit(p), n = draft.segs.length;
     if (i < 0) return;
-    if (i > 0 && i < n - 1) return msg("Erase from the edge.");
+    if (i > 0 && i < n - 1) return msg(t("eraseFromEdge"));
     if (!dragSnap) { snap(); dragSnap = true; }
     const s = draft.segs.splice(i, 1)[0];
     if (i === n - 1) draft.tail = s.a;
@@ -383,17 +384,17 @@ function enterDraw(p) {
     draft = { segs: p ? structuredClone(p.segs) : [], tail: null };
     mode = "draw"; tool = "segment";
     ui(); render();
-    msg(p ? "Snap to an end of the path to continue." : "Click to place the start point.");
+    msg(p ? t("snapToContinue") : t("clickStart"));
 }
 
 function confirmPath() {
-    if (!draft.segs.length) return msg("Draw at least one line.");
+    if (!draft.segs.length) return msg(t("drawAtLeastOne"));
     const done = () => {
         active = false; editing = null; draft = { segs: [], tail: null }; arcC = null; dirty = true;
         ui(); list(); render();
     };
     if (editing) { editing.segs = draft.segs; done(); }
-    else askName("Path name", "path" + (paths.length + 1), n => { paths.push({ name: n, color: palette[paths.length % 15], segs: draft.segs }); done(); }, 10);
+    else askName(t("pathName"), t("pathDefault", { n: paths.length + 1 }), n => { paths.push({ name: n, color: palette[paths.length % 15], segs: draft.segs }); done(); }, 10);
 }
 
 // ---------- サイドバー ----------
@@ -403,7 +404,7 @@ function list() {
         const d = document.createElement("div"), i = document.createElement("i"), s = document.createElement("span");
         d.className = "pathItem"; i.style.background = p.color; s.textContent = p.name;
         const eye = document.createElement("button"), off = p.hidden === true;
-        eye.className = "eye"; eye.title = "show / hide path";
+        eye.className = "eye"; eye.title = t("eyeTitle");
         eye.innerHTML = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>${off ? '<path d="M3 3l18 18"/>' : ""}</svg>`;
         eye.onclick = () => { p.hidden = !off; dirty = true; list(); render(); };
         d.append(i, s, eye);
@@ -422,7 +423,7 @@ function showMenu(p, x, y) {
         b.onclick = ev => { ev.stopPropagation(); fn(); };
         menu.appendChild(b);
     };
-    add("recolor", () => {
+    add(t("recolor"), () => {
         menu.innerHTML = "";
         const g = document.createElement("div");
         g.className = "sw";
@@ -434,27 +435,27 @@ function showMenu(p, x, y) {
         });
         menu.appendChild(g);
     });
-    add("rename", () => {
+    add(t("rename"), () => {
         hideMenu();
-        askName("Rename", p.name, n => { p.name = n; dirty = true; list(); }, 10);
+        askName(t("rename"), p.name, n => { p.name = n; dirty = true; list(); }, 10);
     });
-    add(p.showDim === false ? "show dimensions" : "hide dimensions", () => { hideMenu(); p.showDim = p.showDim === false; dirty = true; list(); render(); });
-    add("edit", () => {
+    add(p.showDim === false ? t("showDim") : t("hideDim"), () => { hideMenu(); p.showDim = p.showDim === false; dirty = true; list(); render(); });
+    add(t("edit"), () => {
         hideMenu();
-        if (active) return msg("Confirm the current path first.");
+        if (active) return msg(t("confirmFirst"));
         enterDraw(p);
     });
-    add("delete", () => {
+    add(t("delete"), () => {
         hideMenu();
-        if (active && p === editing) return msg("Confirm the path before deleting.");
-        if (confirm("Delete " + p.name + "?")) { paths = paths.filter(q => q !== p); dirty = true; list(); render(); }
+        if (active && p === editing) return msg(t("confirmBeforeDelete"));
+        if (confirm(t("deleteConfirm", { name: p.name }))) { paths = paths.filter(q => q !== p); dirty = true; list(); render(); }
     });
     menu.style.left = x + "px"; menu.style.top = y + "px"; menu.style.display = "block";
 }
 document.addEventListener("click", hideMenu);
 
 // ---------- ボタン ----------
-newBtn.addEventListener("click", () => active ? msg("Confirm the current path first.") : enterDraw(null));
+newBtn.addEventListener("click", () => active ? msg(t("confirmFirst")) : enterDraw(null));
 drawBtn.addEventListener("click", () => { mode = "draw"; arcC = null; ui(); });
 eraseBtn.addEventListener("click", () => { mode = "erase"; arcC = null; ui(); render(); });
 segmentButton.addEventListener("click", () => { tool = "segment"; arcC = null; ui(); render(); });
@@ -470,9 +471,9 @@ arcDirBtn.addEventListener("click", () => {
 });
 
 scaleBtn.addEventListener("click", () => {
-    if (!currentImage) return msg("Import an image first.");
+    if (!currentImage) return msg(t("importFirst"));
     scaleMode = true; scalePts = []; ui();
-    msg("Specify a 10 cm length", 0);
+    msg(t("specify10cm"), 0);
 });
 
 // importボタンをクリックしたとき
@@ -498,7 +499,7 @@ canvas.addEventListener("click", function (e) {
         scalePts.push(p);
         if (scalePts.length === 2) {
             const d = D(scalePts[0], scalePts[1]);
-            if (d > 0) { pxPerCm = d / 10; dirty = true; radiusInput.value = +(10 * UN[cfg.unit].k).toFixed(3); msg("Scale set: 10 cm"); }
+            if (d > 0) { pxPerCm = d / 10; dirty = true; radiusInput.value = +(10 * UN[cfg.unit].k).toFixed(3); msg(t("scaleSet")); }
             scaleMode = false; scalePts = []; ui();
         }
         return render();
@@ -698,22 +699,22 @@ function applyProject(d) {
     paths = d.paths; pxPerCm = d.pxPerCm || 0;
     radiusInput.value = pxPerCm ? +(10 * UN[cfg.unit].k).toFixed(3) : 100;
     draft = { segs: [], tail: null }; arcC = null; active = false; editing = null; dirty = false;
-    ui(); list(); render(); msg("Loaded");
+    ui(); list(); render(); msg(t("loaded"));
 }
 
 const jsonInput = $("jsonInput");
-$("save").addEventListener("click", () => currentImage ? askName("Save as", defName(), saveHk) : msg("Import an image first."));
-$("open").addEventListener("click", () => active ? msg("Confirm the current path first.") : jsonInput.click());
+$("save").addEventListener("click", () => currentImage ? askName(t("saveAs"), defName(), saveHk) : msg(t("importFirst")));
+$("open").addEventListener("click", () => active ? msg(t("confirmFirst")) : jsonInput.click());
 jsonInput.addEventListener("change", async function (e) {
     const file = e.target.files[0];
     e.target.value = "";
     if (!file) return;
     try {
         if (/\.json$/i.test(file.name)) {   // 旧形式(JSONのみ)
-            if (!currentImage) return msg("Import the image first, or open a .hkrn file.");
+            if (!currentImage) return msg(t("importImageOrHkrn"));
             const d = JSON.parse(await file.text());
             if (d.app !== "hakarun" || !Array.isArray(d.paths)) throw 0;
-            if ((d.image.width !== nw || d.image.height !== nh) && !confirm("画像のサイズが保存時と違います。読み込みますか?")) return;
+            if ((d.image.width !== nw || d.image.height !== nh) && !confirm(t("sizeMismatchConfirm"))) return;
             return applyProject(d);
         }
         const files = await unzip(await file.arrayBuffer());
@@ -728,7 +729,7 @@ jsonInput.addEventListener("change", async function (e) {
         });
         currentImage = fieldImage; scale = 1; posX = 0; posY = 0; scaleMode = false; scalePts = [];
         applyProject(d); updateImage();
-    } catch (_) { msg("Invalid file."); }
+    } catch (_) { msg(t("invalidFile")); }
 });
 
 function exportPng(name) {
@@ -762,7 +763,7 @@ function exportPng(name) {
     im.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
 }
 
-$("export").addEventListener("click", () => currentImage ? askName("Export as", defName(), exportPng) : msg("Import an image first."));
+$("export").addEventListener("click", () => currentImage ? askName(t("exportAs"), defName(), exportPng) : msg(t("importFirst")));
 
 // 未保存のまま閉じようとしたら確認
 window.addEventListener("beforeunload", e => { if (dirty) { e.preventDefault(); e.returnValue = ""; } });
@@ -799,3 +800,5 @@ $("settings").addEventListener("click", e => e.stopPropagation());
 document.addEventListener("click", () => $("settings").classList.add("hidden"));
 
 applyCfg();
+
+window.addEventListener("hakarun:langchange", () => { ui(); list(); render(); });
