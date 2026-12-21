@@ -500,7 +500,11 @@ function list() {
         eye.className = "eye"; eye.title = t("eyeTitle");
         eye.innerHTML = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>${off ? '<path d="M3 3l18 18"/>' : ""}</svg>`;
         eye.onclick = () => { gSnap(); p.hidden = !off; dirty = true; list(); render(); };
-        d.append(i, s, eye);
+        const dlb = document.createElement("button");
+        dlb.className = "eye"; dlb.title = t("exportPy");
+        dlb.innerHTML = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg>`;
+        dlb.onclick = () => exportPy(p);
+        d.append(i, s, dlb, eye);
         d.addEventListener("contextmenu", e => { e.preventDefault(); showMenu(p, e.clientX, e.clientY); });
         pathList.appendChild(d);
     });
@@ -538,6 +542,7 @@ function showMenu(p, x, y) {
         if (active) return msg(t("confirmFirst"));
         enterDraw(p);
     });
+    add(t("exportPy"), () => { hideMenu(); exportPy(p); });
     add(t("delete"), () => {
         hideMenu();
         if (active && p === editing) return msg(t("confirmBeforeDelete"));
@@ -697,6 +702,7 @@ window.addEventListener("keydown", function (e) {
         ctrlDown = true;
         if (active && mode === "draw") render();
     }
+    if (!$("robotBox").classList.contains("hidden")) { if (e.key === "Escape") $("robotBox").classList.add("hidden"); return; }
     if (!$("nameBox").classList.contains("hidden")) { if (e.key === "Escape") $("nameCancel").click(); return; }
     if (/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) return;
     if (e.key === " ") { spaceDown = true; canvas.style.cursor = "grab"; e.preventDefault(); }
@@ -833,7 +839,7 @@ const MIME = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "i
 // 保存: 元画像 + project.json を .hkrn(zip)にまとめる
 async function saveHk(name) {
     const img = new Uint8Array(await imgBlob.arrayBuffer());
-    const json = new TextEncoder().encode(JSON.stringify({ app: "hakarun", version: 2, image: { name: imgName, width: nw, height: nh }, pxPerCm, paths }, null, 1));
+    const json = new TextEncoder().encode(JSON.stringify({ app: "hakarun", version: 2, image: { name: imgName, width: nw, height: nh }, pxPerCm, paths, robot }, null, 1));
     dl(zipStore([{ name: "project.json", data: json }, { name: imgName, data: img }]), safe(name) + ".hkrn");
     dirty = false;
 }
@@ -848,6 +854,7 @@ function applyProject(d) {
             : { type: "line", a: pt(s.a), b: pt(s.b), snapped: !!s.snapped })
     }));
     pxPerCm = Number(d.pxPerCm) > 0 ? Number(d.pxPerCm) : 0; gU = []; gR = [];
+    if (d.robot) { robot = cleanRobot(d.robot); saveRobot(); }
     radiusInput.value = pxPerCm ? +(10 * UN[cfg.unit].k).toFixed(3) : 100;
     draft = { segs: [], tail: null }; arcC = null; active = false; editing = null; dirty = false;
     ui(); list(); render();
@@ -1008,3 +1015,104 @@ function syncTopbarHeight() {
     updateImage();
 }
 new ResizeObserver(syncTopbarHeight).observe(document.querySelector(".topbar"));
+
+// ---------- Pybricks (.py) 書き出し ----------
+const IDENT = /^[A-Za-z_][A-Za-z0-9_]*$/, HUBS = ["PrimeHub", "InventorHub", "EssentialHub", "TechnicHub"];
+const KINDS = ["Motor", "ColorSensor", "UltrasonicSensor", "ForceSensor"], PORTS = [..."ABCDEF"];
+const ROBOT0 = {
+    hubClass: "PrimeHub", hubVar: "hub",
+    devs: [{ v: "l_color", k: "ColorSensor", p: "E" }, { v: "r_color", k: "ColorSensor", p: "F" }, { v: "l_wheel", k: "Motor", p: "A", d: "CCW" },
+        { v: "r_wheel", k: "Motor", p: "B", d: "CW" }, { v: "l_arm", k: "Motor", p: "C", d: "CW" }, { v: "r_arm", k: "Motor", p: "D", d: "CW" }],
+    baseVar: "base", left: "l_wheel", right: "r_wheel", wd: 62.4, at: 96, gyro: true, ss: 500, sa: 500, tr: 500, ta: 500, then: "turn"
+};
+function cleanRobot(r) {
+    const o = JSON.parse(JSON.stringify(ROBOT0));
+    if (!r || typeof r !== "object") return o;
+    const id = (v, d) => IDENT.test(v) ? v : d, pos = (v, d) => Number(v) > 0 ? Number(v) : d;
+    o.hubClass = HUBS.includes(r.hubClass) ? r.hubClass : o.hubClass; o.hubVar = id(r.hubVar, o.hubVar); o.baseVar = id(r.baseVar, o.baseVar);
+    if (Array.isArray(r.devs)) o.devs = r.devs.slice(0, 30).map((d, i) => ({
+        v: id(d && d.v, "dev" + i), k: KINDS.includes(d && d.k) ? d.k : "Motor", p: PORTS.includes(d && d.p) ? d.p : "A", d: d && d.d === "CCW" ? "CCW" : "CW"
+    }));
+    const ms = o.devs.filter(d => d.k === "Motor").map(d => d.v);
+    o.left = ms.includes(r.left) ? r.left : ms[0]; o.right = ms.includes(r.right) ? r.right : (ms[1] || ms[0]);
+    o.wd = pos(r.wd, o.wd); o.at = pos(r.at, o.at); o.gyro = r.gyro !== false;
+    ["ss", "sa", "tr", "ta"].forEach(k => o[k] = pos(r[k], o[k]));
+    o.then = ["turn", "all", "none"].includes(r.then) ? r.then : "turn";
+    return o;
+}
+let robot = (() => { try { return cleanRobot(JSON.parse(localStorage.getItem("hakarun.robot"))); } catch (_) { return cleanRobot(null); } })();
+function saveRobot() { try { localStorage.setItem("hakarun.robot", JSON.stringify(robot)); } catch (_) { } }
+
+function genPy(p) {
+    const R = robot, mm = px => px / pxPerCm * 10, f = v => String(+v.toFixed(1)), b = R.baseVar;
+    const head = s => { const t0 = s.type === "line" ? endTangent(s) : (s.inc ? { x: -Math.sin(s.a0), y: Math.cos(s.a0) } : { x: Math.sin(s.a0), y: -Math.cos(s.a0) }); return Math.atan2(t0.y, t0.x) * 180 / Math.PI; };
+    const thn = k => (R.then === "all" || (R.then === "turn" && k === "turn")) ? ", then=Stop.HOLD" : "";
+    const L = [`from pybricks.hubs import ${R.hubClass}`, "from pybricks.pupdevices import Motor, ColorSensor, UltrasonicSensor, ForceSensor",
+        "from pybricks.parameters import Button, Color, Direction, Port, Side, Stop", "from pybricks.robotics import DriveBase",
+        "from pybricks.tools import wait, StopWatch", "", `${R.hubVar} = ${R.hubClass}()`, ""];
+    let pm = null;
+    R.devs.forEach(d => {
+        const m = d.k === "Motor";
+        if (pm !== null && pm !== m) L.push("");
+        pm = m;
+        L.push(`${d.v} = ${d.k}(Port.${d.p}${m && d.d === "CCW" ? ", Direction.COUNTERCLOCKWISE" : ""})`);
+    });
+    L.push(`${b} = DriveBase(${R.left}, ${R.right}, wheel_diameter=${R.wd}, axle_track=${R.at})`);
+    if (R.gyro) L.push(`${b}.use_gyro(True)`);
+    L.push(`${b}.settings(${R.ss}, ${R.sa}, ${R.tr}, ${R.ta})`, "", `# path: ${p.name}  (generated by Hakarun)`, "# start: put the robot at the path start, facing along the first segment");
+    let prev = null;
+    p.segs.forEach(s => {
+        if (prev) {
+            let d = head(s) - (prev.type === "line" ? head(prev) : (() => { const t1 = endTangent(prev); return Math.atan2(t1.y, t1.x) * 180 / Math.PI; })());
+            d = ((d + 540) % 360) - 180;
+            if (Math.abs(d) >= 0.1) L.push(`${b}.turn(${f(d)}${thn("turn")})  # corner ${f(Math.abs(d))} deg ${d > 0 ? "right" : "left"}`);
+        }
+        if (s.type === "line") {
+            const len = mm(D(s.a, s.b));
+            if (len >= 0.05) L.push(`${b}.straight(${f(len)}${thn("line")})  # line ${f(len)} mm`);
+        } else {
+            const r = mm(s.r), a = Math.abs(s.a1 - s.a0) * 180 / Math.PI;
+            L.push(`${b}.arc(${s.inc ? "" : "-"}${f(r)}, ${f(a)}${thn("arc")})  # arc R${f(r)} mm ${f(a)} deg ${s.inc ? "right" : "left"}`);
+        }
+        prev = s;
+    });
+    return L.join("\n") + "\n";
+}
+
+function exportPy(p) {
+    if (!pxPerCm) return msg(t("needScale"));
+    askName(t("exportAs"), p.name, n => dl(new Blob([genPy(p)], { type: "text/x-python" }), safe(n) + ".py"));
+}
+
+// ---------- ロボット設定画面 ----------
+function openRobot() {
+    const box = $("robotBox"), card = box.firstElementChild, R = robot;
+    const mk = (tag, o = {}, ...kids) => { const e = Object.assign(document.createElement(tag), o); e.append(...kids); return e; };
+    const sel = (opts, val, fn) => { const e = mk("select"); opts.forEach(o => e.add(new Option(o, o))); e.value = val; e.onchange = () => { fn(e.value); saveRobot(); }; return e; };
+    const txt = (val, fn) => { const e = mk("input", { type: "text", value: val }); e.onchange = () => { if (IDENT.test(e.value)) { fn(e.value); saveRobot(); } else e.value = val; }; return e; };
+    const num = (val, fn) => mk("input", { type: "number", value: val, step: "any", oninput: e => { const v = parseFloat(e.target.value); if (v > 0) { fn(v); saveRobot(); } } });
+    const lab = s => mk("span", { textContent: s });
+    const motors = () => R.devs.filter(d => d.k === "Motor").map(d => d.v);
+    card.innerHTML = "";
+    card.append(mk("h3", { textContent: t("robotTitle") }), mk("h3", { textContent: "Hub" }),
+        mk("div", { className: "row" }, sel(HUBS, R.hubClass, v => R.hubClass = v), txt(R.hubVar, v => R.hubVar = v)),
+        mk("h3", { textContent: "Devices" }));
+    R.devs.forEach((d, i) => {
+        const row = mk("div", { className: "row" }, txt(d.v, v => { if (R.left === d.v) R.left = v; if (R.right === d.v) R.right = v; d.v = v; openRobot(); }));
+        row.append(sel(KINDS, d.k, v => { d.k = v; if (!R.devs.some(x => x.v === R.left && x.k === "Motor")) R.left = motors()[0]; if (!R.devs.some(x => x.v === R.right && x.k === "Motor")) R.right = motors()[1] || motors()[0]; openRobot(); }), sel(PORTS, d.p, v => d.p = v));
+        if (d.k === "Motor") row.append(sel(["CW", "CCW"], d.d || "CW", v => d.d = v));
+        row.append(mk("button", { textContent: "✕", onclick: () => { R.devs.splice(i, 1); const m = motors(); if (!m.includes(R.left)) R.left = m[0]; if (!m.includes(R.right)) R.right = m[1] || m[0]; saveRobot(); openRobot(); } }));
+        card.append(row);
+    });
+    card.append(mk("div", { className: "row" }, mk("button", { textContent: "+", onclick: () => { R.devs.push({ v: "dev" + R.devs.length, k: "Motor", p: "A", d: "CW" }); saveRobot(); openRobot(); } })),
+        mk("h3", { textContent: "DriveBase" }),
+        mk("div", { className: "row" }, txt(R.baseVar, v => R.baseVar = v), lab("left"), sel(motors(), R.left, v => R.left = v), lab("right"), sel(motors(), R.right, v => R.right = v)),
+        mk("div", { className: "row" }, lab("wheel_diameter"), num(R.wd, v => R.wd = v), lab("axle_track"), num(R.at, v => R.at = v)),
+        mk("div", { className: "row" }, mk("label", {}, mk("input", { type: "checkbox", checked: R.gyro, onchange: e => { R.gyro = e.target.checked; saveRobot(); } }), " use_gyro(True)")),
+        mk("div", { className: "row" }, lab("settings"), num(R.ss, v => R.ss = v), num(R.sa, v => R.sa = v), num(R.tr, v => R.tr = v), num(R.ta, v => R.ta = v)),
+        mk("div", { className: "row" }, lab("then=Stop.HOLD :"), sel(["turn", "all", "none"], R.then, v => R.then = v)),
+        mk("div", { className: "row" }, mk("button", { textContent: "reset", onclick: () => { robot = cleanRobot(null); saveRobot(); openRobot(); } }),
+            mk("button", { className: "on", textContent: t("ok"), onclick: () => box.classList.add("hidden") })));
+    box.classList.remove("hidden");
+}
+$("robotBtn").addEventListener("click", () => { $("settings").classList.add("hidden"); openRobot(); });

@@ -68,7 +68,15 @@ kbd { border: 1px solid #8886; border-radius: 3px; padding: 0 5px; font-size: 13
 <h2>7. 設定(右上の ⚙)</h2>
 <p>全 path の長さ・角度・円弧の半径・中心角の表示、文字サイズと線の太さ(5段階)、単位(mm / cm / m)、テーマ(dark / light)、言語を変えられる。設定はブラウザに保存される。</p>
 
-<h2>8. こんなとき</h2>
+<h2>8. Pybricks のコードで書き出す</h2>
+<ol>
+<li>先に <b>define scale</b> で縮尺を決めておく(未設定だと「縮尺設定をしてください」と出る)。</li>
+<li>⚙ の中の <b>ロボット設定…</b> で、ハブの種類、モーター・センサーの変数名とポート、<code>wheel_diameter</code>、<code>axle_track</code>、<code>use_gyro</code>、<code>settings</code> の4つの値を自分のロボットに合わせる(設定はブラウザと <b>.hkrn</b> に保存される)。</li>
+<li>サイドバーの path の右にある <b>ダウンロードのアイコン</b>(または右クリック → <b>.py で出力</b>)を押し、名前を付ける。</li>
+</ol>
+<p>線分は <code>straight</code>、円弧は <code>arc</code>(時計回りは正の半径、反時計回りは負の半径)、つなぎ目で向きが変わる所は <code>turn</code>(右が正)になる。なめらかにつながる所には <code>turn</code> は入らない。出力は、path の始点にロボットを置き、最初の線の向きに合わせて始める前提。<code>then=Stop.HOLD</code> を付ける範囲(turn だけ / すべて / なし)もロボット設定で選べる。アームやセンサーの動作は入らないので、書き出したファイルに自分で足す。</p>
+
+<h2>9. こんなとき</h2>
 <table>
 <tr><th>「Draw from the edge.」と出る</th><td>path が1本以上あるときは、端の点の近くからしか描き始められない。</td></tr>
 <tr><th>「Erase from the edge.」と出る</th><td>中間の線は消せない。端の線から消す。</td></tr>
